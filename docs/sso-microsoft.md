@@ -32,7 +32,7 @@ Seules les pages d'erreur (404, 500…) s'affichent sans connexion : elles ne co
 
 1. Demander à la DSI une application Entra ID (« App registration ») avec :
    - type de comptes : **ce répertoire uniquement** (single tenant) ;
-   - URL de redirection (plateforme Web) : `https://<domaine>/connect/azure/check` (une par environnement en ligne : qualif, prod…) ;
+   - URL de redirection (plateforme Web) : `https://<domaine>/connect/azure/check` (une par environnement en ligne : qualif, prod…), construite à partir de `DEFAULT_URI` et jamais de l'adresse demandée (voir `config/packages/knpu_oauth2_client.yaml`) ;
    - URL de déconnexion : `https://<domaine>/connect/azure` ;
    - un secret client.
 2. Renseigner sur le serveur (variables d'environnement ou `make sf c='secrets:set AZURE_CLIENT_SECRET --env=prod'`), jamais dans un fichier versionné :

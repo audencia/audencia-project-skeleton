@@ -6,7 +6,10 @@ knpu_oauth2_client:
             client_id: '%env(AZURE_CLIENT_ID)%'
             client_secret: '%env(AZURE_CLIENT_SECRET)%'
             tenant: '%env(AZURE_TENANT_ID)%'
-            redirect_route: connect_azure_check
+            # Adresse de retour complète, tirée de DEFAULT_URI : le bundle la calcule une seule fois par
+            # processus. En worker FrankenPHP, un nom de route figerait l'hôte de la toute première requête
+            # (ex. l'adresse interne *.azurecontainerapps.io visitée par un robot) jusqu'au redémarrage.
+            redirect_route: '%env(DEFAULT_URI)%/connect/azure/check'
             redirect_params: {}
             default_end_point_version: '2.0'
             auth_with_resource: false
