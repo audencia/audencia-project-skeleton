@@ -7,7 +7,7 @@ COMPOSER    = $(PHP_CONT) composer
 SYMFONY     = $(PHP) bin/console
 
 .DEFAULT_GOAL = help
-.PHONY: help build up start down logs sh composer sf cc test phpstan cs cs-fix qa
+.PHONY: help build up start down logs sh composer sf cc test phpstan cs cs-fix qa tailwind release
 
 help: ## Liste des cibles
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -54,3 +54,9 @@ cs-fix: ## Corrige le code style
 	@$(PHP_CONT) vendor/bin/php-cs-fixer fix
 
 qa: cs phpstan test ## Lance tous les contrôles qualité
+
+tailwind: ## Compile le CSS Tailwind en continu (à laisser tourner pendant le travail sur les templates)
+	@$(SYMFONY) tailwind:build --watch
+
+release: ## Met en prod origin/main : pose et pousse le tag du jour (2026.12.01, puis 2026.12.01-1…)
+	@bin/release

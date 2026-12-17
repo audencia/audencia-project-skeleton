@@ -1,10 +1,18 @@
 ---
 name: CI
 
+# - lint et tests à chaque push et pull request ;
+# - prod : après un tag daté « 2026.12.01 », « 2026.12.01-1 »… (make release). L'image se construit et
+#   part au registre pendant les contrôles ; la bascule Azure attend qu'ils soient verts. Un seul
+#   environnement. Revenir en arrière : Actions → CI → Run workflow sur un ancien tag.
+# Procédure complète, variables GitHub à créer : docs/deploiement-azure.md.
 on:
   push:
     branches:
       - main
+    tags:
+      - "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]"
+      - "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]-[0-9]*"
   pull_request: ~
   workflow_dispatch: ~
 
@@ -12,13 +20,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  # Une branche de travail annule son run précédent ; main et les tags vont toujours au bout.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+# Aucun identifiant Azure dans le dépôt : tout vient des variables GitHub (organisation ou environnement
+# « prod »), voir docs/deploiement-azure.md.
+env:
+  RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+  REGISTRY: ${{ vars.ACR_REGISTRY }}
+  IMAGE: ${{ vars.ACR_REGISTRY }}/audencia-project-skeleton
+  APP_NAME: audencia-project-skeleton-prod
 
 jobs:
   tests:
     name: Tests
+    # Le skeleton est public : ses propres contrôles tournent sur les runners GitHub (les runners
+    # internes refusent les dépôts publics). bin/init-project passe les projets créés sur
+    # [self-hosted, linux] (runners internes de l'organisation).
     runs-on: ubuntu-latest
+    env:
+      # Runners internes partagés (un seul démon Docker) : projet Compose, réseau et images propres
+      # à chaque passage, aucun port publié (compose.ci.yaml).
+      COMPOSE_FILE: compose.yaml:compose.override.yaml:compose.ci.yaml
+      COMPOSE_PROJECT_NAME: audencia-project-skeleton-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      IMAGES_PREFIX: ci-${{ github.run_id }}-${{ github.run_attempt }}-
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -39,28 +65,34 @@ jobs:
             *.cache-from=type=gha,scope=${{github.ref}}
             *.cache-from=type=gha,scope=refs/heads/main
             *.cache-to=type=gha,scope=${{github.ref}},mode=max
+      # Démarre aussi MySQL (compose.override.yaml) ; la base de test est recréée par tests/bootstrap.php.
       - name: Start services
         run: docker compose up --wait --no-build
-      # Ports dev définis dans compose.override.yaml (8000/8443) ; / sert la page d'accueil du skeleton
-      - name: Check HTTPS reachability
-        run: curl -v --insecure --fail-with-body https://localhost:8443
-      # Uncomment if Doctrine ORM is installed
-      # - name: Create test database
-      #   run: docker compose exec -T php bin/console -e test doctrine:database:create
-      # Uncomment if Doctrine Migrations is installed
-      # - name: Run migrations
-      #   run: docker compose exec -T php bin/console -e test doctrine:migrations:migrate --no-interaction
+      # Aucun port publié : la page est demandée depuis le conteneur. / répond 200 (page d'accueil du
+      # skeleton) ou redirige vers la connexion (30x) dans un projet : dans les deux cas l'appli répond.
+      - name: Check HTTP reachability
+        run: |
+          docker compose exec -T php php -r '$c = stream_context_create(["http" => ["follow_location" => 0, "ignore_errors" => true]]); @file_get_contents("http://php/", false, $c); exit(preg_match("~^HTTP/\S+ (200|30[0-9])~", $http_response_header[0] ?? "") ? 0 : 1);'
+      - name: Doctrine Schema Validator
+        run: docker compose exec -T php bin/console doctrine:schema:validate --skip-sync
       - name: PHP-CS-Fixer
         run: docker compose exec -T php vendor/bin/php-cs-fixer check --diff --show-progress=none
       - name: PHPStan
         run: docker compose exec -T php vendor/bin/phpstan analyse --no-progress --error-format=github
+      # Les pages rendues par les tests chargent le CSS compilé par Tailwind.
+      - name: Tailwind CSS
+        run: docker compose exec -T php bin/console tailwind:build
       - name: Run PHPUnit
         run: docker compose exec -T php vendor/bin/phpunit
-      # Uncomment if Doctrine ORM is installed
-      # - name: Doctrine Schema Validator
-      #   run: docker compose exec -T php bin/console -e test doctrine:schema:validate
+      # Toujours, même en échec : conteneurs, base, réseau et image du passage ne restent pas sur le runner.
+      - name: Nettoyage
+        if: always()
+        run: |
+          docker compose down --volumes --remove-orphans
+          docker image rm "${IMAGES_PREFIX}audencia-project-skeleton-php-dev" >/dev/null 2>&1 || true
   lint:
     name: Lint
+    # Runners GitHub pour le skeleton public ; [self-hosted, linux] dans les projets (bin/init-project).
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -95,3 +127,108 @@ jobs:
           VALIDATE_JSCPD: false
           # Garde le style des fichiers YAML générés par les recettes Symfony (yamllint reste actif)
           VALIDATE_YAML_PRETTIER: false
+
+  # Construit et pousse l'image prod pendant que le lint et les tests tournent.
+  prod-image:
+    name: Image prod
+    if: startsWith(github.ref, 'refs/tags/')
+    environment: prod
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.image.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Jeton du registre « github-audencia-project-skeleton » : n'écrit que dans le dépôt d'images de l'application.
+      - name: Connexion au registre
+        env:
+          ACR_TOKEN: ${{ secrets.ACR_TOKEN }}
+        run: printf '%s' "$ACR_TOKEN" | docker login "$REGISTRY" --username github-audencia-project-skeleton --password-stdin
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Construire et pousser l'image
+        id: image
+        run: |
+          set -euo pipefail
+          TAG=$(git rev-parse --short=12 HEAD)
+          docker buildx build --target frankenphp_prod --tag "$IMAGE:$TAG" --push \
+            --cache-from "type=registry,ref=$IMAGE:buildcache" \
+            --cache-to "type=registry,ref=$IMAGE:buildcache,mode=max,image-manifest=true,oci-mediatypes=true" .
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  # Bascule la Container App sur l'image du tag, une fois les contrôles verts.
+  deploy-prod:
+    name: Déploiement prod
+    needs: [lint, tests, prod-image]
+    if: startsWith(github.ref, 'refs/tags/')
+    environment: prod
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    runs-on: [self-hosted, linux]
+    # La CLI Azure n'est pas sur les runners internes : image azure-cli-python du registre.
+    container:
+      # Épinglée par empreinte : une image flottante changerait sans relecture.
+      image: ${{ vars.ACR_REGISTRY }}/azure-cli-python@sha256:beefd522908e7cbfcb6ac7fe1fb6812d47f4232ba89b64394a92facad0d20347
+      credentials:
+        username: github-audencia-project-skeleton
+        password: ${{ secrets.ACR_TOKEN }}
+    timeout-minutes: 30
+    # Dans un conteneur, GitHub lance les étapes avec sh, qui ne connaît pas « set -o pipefail ».
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+      id-token: write  # jeton OIDC présenté à Azure (identité de déploiement), aucun mot de passe
+    env:
+      TAG: ${{ needs.prod-image.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Identité managée de déploiement (docs/deploiement-azure.md) : elle fait confiance à l'environnement
+      # GitHub « prod » de ce dépôt et n'a de droits que sur la Container App de l'application.
+      - name: Connexion Azure (OIDC)
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          JETON=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | python3 -c 'import json, sys; print(json.load(sys.stdin)["value"])')
+          az login --service-principal --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID" \
+            --federated-token "$JETON" --output none
+          az account set --subscription "$AZURE_SUBSCRIPTION_ID"
+          az extension add --name containerapp --upgrade --only-show-errors
+
+      - name: Déployer le site
+        env:
+          # Valeurs des marqueurs de deployment/prod.yaml (bin/render-deployment s'arrête s'il en manque une).
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          CONTAINERAPPS_ENV: ${{ vars.AZURE_CONTAINERAPPS_ENV }}
+          PULL_IDENTITY: ${{ vars.AZURE_PULL_IDENTITY }}
+          PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
+        run: |
+          set -euo pipefail
+          SUFFIXE="${TAG}-b${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          bin/render-deployment deployment/prod.yaml "$TAG" "$SUFFIXE" > "$RUNNER_TEMP/prod.yaml"
+          # Repli (refus intermittent de la mise à jour YAML par Azure) : on change au moins l'image.
+          az containerapp update --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+            --yaml "$RUNNER_TEMP/prod.yaml" --output none ||
+            {
+              echo "::warning::Site $APP_NAME : configuration YAML refusée par Azure, seule l'image est mise à jour."
+              az containerapp update --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" \
+                --image "$IMAGE:$TAG" --revision-suffix "$SUFFIXE" --output none
+            }
+          sh bin/wait_for_revision.sh "$RESOURCE_GROUP" "$APP_NAME" "$SUFFIXE" "$(az account show --query id -o tsv)"

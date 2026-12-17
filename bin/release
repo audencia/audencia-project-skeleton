@@ -1,0 +1,24 @@
+#!/bin/sh
+# Pose le tag de mise en production du jour sur origin/main et le pousse : le workflow
+# CI le déploie en prod (job « Déploiement prod », après le lint et les tests du même run).
+# Tag : AAAA.MM.JJ, puis AAAA.MM.JJ-1, AAAA.MM.JJ-2… pour les mises en prod suivantes du même jour.
+#
+# Usage : bin/release        (ou make release)
+set -eu
+
+cd "$(dirname "$0")/.."
+
+git fetch --quiet --tags origin main
+JOUR=$(date +%Y.%m.%d)
+TAG="$JOUR"
+N=0
+while git rev-parse --quiet --verify "refs/tags/$TAG" >/dev/null; do
+    N=$((N + 1))
+    TAG="$JOUR-$N"
+done
+
+COMMIT=$(git rev-parse --short=12 origin/main)
+echo "Tag $TAG sur origin/main ($COMMIT : $(git log -1 --format=%s origin/main))"
+git tag --annotate "$TAG" origin/main --message "Mise en production $TAG"
+git push --quiet origin "refs/tags/$TAG"
+echo "Poussé : suivre le workflow « CI » de ce tag dans l'onglet Actions de GitHub."

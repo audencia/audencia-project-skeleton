@@ -67,7 +67,7 @@ Elles s'appliquent à tout projet créé depuis ce skeleton, qu'il soit écrit p
   3. **relire la migration** et retirer ce qui ne concerne pas la fonctionnalité (Doctrine embarque parfois des écarts sans rapport) ;
   4. `make sf c='doctrine:migrations:migrate'`.
 - Une migration qui supprime une colonne ou une table se valide avec l'équipe avant d'être écrite.
-- SQLite par défaut dans le skeleton ; passer à PostgreSQL dès que l'application part en production partagée.
+- MySQL 8.4 dans tous les environnements (production sur Azure Container Apps : le conteneur repart à neuf à chaque déploiement, rien ne doit dépendre de son disque).
 
 ## 5. Tests
 

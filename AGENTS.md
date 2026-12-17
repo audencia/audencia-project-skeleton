@@ -27,9 +27,10 @@ Si le dossier s'appelle encore `audencia-project-skeleton` ou que la personne de
 ## Stack
 
 - Symfony 7.4 LTS, PHP 8.5, FrankenPHP (worker mode), le tout dans Docker. **Toutes les commandes PHP passent par le conteneur**, jamais par le PHP de la machine.
-- Base de données SQLite (`var/data/`), Doctrine ORM + migrations.
+- Base de données MySQL 8.4 (service `database` en dev et en CI, MySQL géré en prod), Doctrine ORM + migrations.
 - Connexion obligatoire sur **toutes** les pages : SSO Microsoft (Entra ID) en prod, formulaire `audencia` / `audencia` en dev, faux SSO en test. Voir [`docs/sso-microsoft.md`](docs/sso-microsoft.md).
-- Twig pour les pages. Aucun outillage front imposé : choisir selon le besoin (AssetMapper, Tailwind, Stimulus…).
+- Twig pour les pages, AssetMapper + Tailwind (binaire figé) + Stimulus, sans build Node. `make tailwind` pendant le travail sur les templates.
+- Données réelles (Excel, CSV, JSON) : jamais dans le dépôt ni dans l'image (`data/` est exclu) ; elles s'importent en base.
 
 ## Commandes
 
