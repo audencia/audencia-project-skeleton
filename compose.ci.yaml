@@ -1,0 +1,7 @@
+---
+# CI sur les runners internes partagés (un seul démon Docker pour plusieurs runners) : aucun port
+# publié, pour que deux passages simultanés ne se disputent pas 8000/8443. Utilisé via COMPOSE_FILE
+# dans .github/workflows/ci.yaml.
+services:
+  php:
+    ports: !reset []

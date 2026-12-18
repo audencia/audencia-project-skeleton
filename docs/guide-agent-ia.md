@@ -108,7 +108,7 @@ Copier-coller ce message dans Claude Code, **en remplaçant `gestion-salles`** p
 
 ```text
 Crée un nouveau projet nommé "gestion-salles" à partir du template
-https://github.com/AudenciaDTSI/audencia-project-skeleton :
+https://github.com/audencia/audencia-project-skeleton :
 1. clone le dépôt dans un dossier "gestion-salles" ;
 2. place-toi dans ce dossier et suis les instructions du fichier AGENTS.md
    (section "Démarrer un nouveau projet") ;

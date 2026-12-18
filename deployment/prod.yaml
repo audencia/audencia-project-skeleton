@@ -1,0 +1,85 @@
+---
+# Container App de l'application en production (Azure Container Apps). Appliqué à chaque mise en
+# production par bin/render-deployment puis « az containerapp update --yaml » (docs/deploiement-azure.md).
+# Aucun identifiant Azure ici (le skeleton est public) : les valeurs entre doubles soulignés (comme __TAG__) viennent des variables GitHub
+# de l'environnement « prod » (ou de l'organisation), et bin/render-deployment refuse d'en laisser une
+# vide. Les secrets (app-secret, database-url, azure-client-id, azure-client-secret) sont créés une
+# fois avec « az containerapp secret set » : ce fichier ne porte que leurs noms.
+type: Microsoft.App/containerApps
+location: francecentral
+name: audencia-project-skeleton-prod
+resourceGroup: __RESOURCE_GROUP__
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    ? /subscriptions/__SUBSCRIPTION_ID__/resourceGroups/__RESOURCE_GROUP__/providers/Microsoft.ManagedIdentity/userAssignedIdentities/__PULL_IDENTITY__
+    : {}
+properties:
+  environmentId: /subscriptions/__SUBSCRIPTION_ID__/resourceGroups/__RESOURCE_GROUP__/providers/Microsoft.App/managedEnvironments/__CONTAINERAPPS_ENV__
+  configuration:
+    activeRevisionsMode: Single
+    maxInactiveRevisions: 10
+    registries:
+      - server: __REGISTRY__
+        identity: /subscriptions/__SUBSCRIPTION_ID__/resourceGroups/__RESOURCE_GROUP__/providers/Microsoft.ManagedIdentity/userAssignedIdentities/__PULL_IDENTITY__
+    ingress:
+      external: true
+      allowInsecure: false
+      targetPort: 80
+      transport: Auto
+      # Une fois le domaine public rattaché avec son certificat géré (docs/deploiement-azure.md), le
+      # déclarer ici (customDomains : name, bindingType: SniEnabled, certificateId) pour que chaque
+      # déploiement le réapplique.
+      traffic:
+        - latestRevision: true
+          weight: 100
+  template:
+    revisionSuffix: __SUFFIX__
+    scale:
+      # Une seule instance : tout ce que l'application écrit sur son disque (cache, fichiers) est local au
+      # conteneur et repart de zéro à chaque nouvelle révision. Ce qui doit durer va en base.
+      minReplicas: 1
+      maxReplicas: 1
+    containers:
+      - name: php
+        image: __REGISTRY__/audencia-project-skeleton:__TAG__
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+        probes:
+          # Aucune route publique (toute page exige la connexion SSO) : on sonde le port de Caddy.
+          - type: Startup
+            tcpSocket:
+              port: 80
+            periodSeconds: 10
+            failureThreshold: 30
+          - type: Liveness
+            tcpSocket:
+              port: 80
+            periodSeconds: 30
+            failureThreshold: 3
+        env:
+          - name: APP_ENV
+            value: prod
+          - name: TZ
+            value: Europe/Paris
+          # Caddy sert en HTTP simple ; l'entrée Container Apps termine le TLS et se présente en adresse privée.
+          - name: SERVER_NAME
+            value: ":80"
+          - name: TRUSTED_PROXIES
+            value: private_ranges
+          - name: DEFAULT_URI
+            value: https://__PUBLIC_HOST__
+          # Azure Database for MySQL exige TLS : certificat racine du système (src/Doctrine/MysqlTlsMiddleware.php).
+          - name: DATABASE_SSL_CA
+            value: /etc/ssl/certs/ca-certificates.crt
+          - name: APP_SECRET
+            secretRef: app-secret
+          - name: DATABASE_URL
+            secretRef: database-url
+          - name: AZURE_CLIENT_ID
+            secretRef: azure-client-id
+          - name: AZURE_TENANT_ID
+            value: __TENANT_ID__
+          - name: AZURE_CLIENT_SECRET
+            secretRef: azure-client-secret

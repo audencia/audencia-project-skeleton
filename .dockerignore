@@ -32,3 +32,5 @@ vendor/
 .env.local
 .env.local.php
 .env.test
+# Données réelles : jamais dans une image
+data/

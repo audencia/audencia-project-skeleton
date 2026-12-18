@@ -21,9 +21,16 @@ fi
 
 # 1. Renommer le projet dans les fichiers qui portent son nom
 for file in compose.yaml compose.override.yaml compose.prod.yaml README.md \
+    .github/workflows/ci.yaml deployment/prod.yaml docs/deploiement-azure.md \
     templates/welcome/index.html.twig tests/Functional/WelcomeTest.php; do
     [ -f "$file" ] && perl -pi -e "s/\Q$TEMPLATE\E/$NAME/g" "$file"
 done
+
+# 1 bis. Projet privé : la CI tourne sur les runners internes de l'organisation (le skeleton, public,
+# reste sur les runners GitHub, que les runners internes refusent pour un dépôt public).
+if [ -f .github/workflows/ci.yaml ]; then
+    perl -0pi -e 's/    # Le skeleton est public[^\n]*\n(    #[^\n]*\n)*//; s/    # Runners GitHub pour le skeleton public[^\n]*\n//g; s/runs-on: ubuntu-latest/runs-on: [self-hosted, linux]/g' .github/workflows/ci.yaml
+fi
 
 # 2. Secret applicatif de dev propre au projet (la prod utilise sa propre variable APP_SECRET)
 SECRET=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

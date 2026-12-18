@@ -13,12 +13,15 @@ Conventions de code, base de données, tests et sécurité : [Bonnes pratiques d
 
 ## Stack
 
-| Composant  | Version                                   |
-| ---------- | ----------------------------------------- |
-| Symfony    | 7.4 LTS (`symfony/*: 7.4.*`)              |
-| PHP        | 8.5 (image `dunglas/frankenphp:1-php8.5`) |
-| FrankenPHP | 1.x (worker mode, HTTP/2, HTTP/3)         |
-| Timezone   | `Europe/Paris`                            |
+| Composant  | Version                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------- |
+| Symfony    | 7.4 LTS (`symfony/*: 7.4.*`)                                                                            |
+| PHP        | 8.5 (image `dunglas/frankenphp:1-php8.5`)                                                               |
+| FrankenPHP | 1.x (worker mode, HTTP/2, HTTP/3)                                                                       |
+| Timezone   | `Europe/Paris`                                                                                          |
+| Base       | MySQL 8.4 (service `database` en dev et en CI, MySQL géré en TLS en prod)                               |
+| Front      | Twig, AssetMapper, Tailwind v4 (binaire figé), Stimulus, sans build Node                                |
+| Production | Azure Container Apps, déploiement par tag daté ([docs/deploiement-azure.md](docs/deploiement-azure.md)) |
 
 ## Démarrage
 
@@ -27,6 +30,7 @@ make build   # build des images
 make up      # démarre la stack → https://localhost:8443
 make sh      # shell dans le conteneur php
 make down    # arrête la stack
+make tailwind  # compile le CSS en continu pendant le travail sur les templates
 ```
 
 Accepter le certificat TLS auto-signé généré par Caddy au premier accès.
@@ -79,8 +83,13 @@ Le message de l'exception n'est jamais affiché.
 
 ## Base de données
 
-SQLite par défaut (`DATABASE_URL` dans `.env`) : aucun service à installer. Fichiers dans `var/data/app_<env>.db` ; en prod, `var/data` est un volume nommé (`app_data`).
-Pour passer à PostgreSQL/MySQL : changer `DATABASE_URL` (exemples commentés dans `.env`) et ajouter le service dans `compose.yaml`.
+MySQL 8.4 dans tous les environnements : service `database` de `compose.override.yaml` en dev et en CI
+(base `app`, base de test `app_test` recréée à chaque lancement des tests), MySQL géré en prod. Sur Azure,
+le conteneur repart à neuf à chaque mise en production et le SSO enregistre les personnes connectées :
+tout ce qui doit durer va en base. Connexion TLS par `DATABASE_SSL_CA` (`src/Doctrine/MysqlTlsMiddleware.php`).
+
+Données réelles (fichiers Excel, CSV, JSON) : jamais dans Git ni dans l'image (`data/` exclu par
+`.gitignore` et `.dockerignore`) ; elles s'importent en base.
 
 ## Qualité
 
@@ -90,12 +99,15 @@ Pour passer à PostgreSQL/MySQL : changer `DATABASE_URL` (exemples commentés da
 | PHPStan      | `phpstan.dist.neon` (level `max`, extensions Symfony, Doctrine, PHPUnit)                       | `make phpstan`            |
 | PHPUnit 13   | `phpunit.dist.xml`                                                                             | `make test`               |
 
-`make qa` enchaîne les trois ; la CI GitHub (`.github/workflows/ci.yaml`) les exécute aussi.
+`make qa` enchaîne les trois ; la CI GitHub (`.github/workflows/ci.yaml`) les exécute aussi, dans un
+projet Compose propre à chaque passage et sans port publié (`compose.ci.yaml`). Le skeleton, public,
+tourne sur les runners GitHub ; `bin/init-project` passe les projets créés sur les runners internes de
+l'organisation (`[self-hosted, linux]`).
 
 ## Créer un nouveau projet à partir du skeleton
 
 ```bash
-git clone https://github.com/AudenciaDTSI/audencia-project-skeleton.git mon-projet
+git clone https://github.com/audencia/audencia-project-skeleton.git mon-projet
 cd mon-projet
 bin/init-project mon-projet   # renomme, génère APP_SECRET, réinitialise Git
 make build && make up
@@ -104,6 +116,12 @@ make build && make up
 Les agents IA suivent la même procédure, décrite dans [`AGENTS.md`](AGENTS.md) (lu aussi par Claude Code via `CLAUDE.md`).
 
 ## Production
+
+Sur Azure Container Apps, un seul environnement : `make release` pose le tag daté du jour, la CI construit
+l'image et bascule l'application une fois les contrôles verts. Ressources Azure et variables GitHub à
+créer une fois : [docs/deploiement-azure.md](docs/deploiement-azure.md).
+
+Essai local de l'image prod :
 
 ```bash
 APP_SECRET=$(openssl rand -hex 16) \

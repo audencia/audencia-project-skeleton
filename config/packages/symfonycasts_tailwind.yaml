@@ -1,0 +1,3 @@
+symfonycasts_tailwind:
+    # Version figée du binaire Tailwind (téléchargé au premier build, aussi dans l'image prod).
+    binary_version: 'v4.3.5'

@@ -21,7 +21,7 @@ indent_style = tab
 [*.xml]
 indent_size = unset
 
-[{compose.*yaml,.devcontainer/compose.*yaml,.github/**/*.yaml}]
+[{compose.*yaml,.devcontainer/compose.*yaml,.github/**/*.yaml,deployment/*.yaml}]
 indent_size = 2
 
 [**.md]

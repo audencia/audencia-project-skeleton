@@ -22,3 +22,13 @@
 ###> phpstan/phpstan ###
 phpstan.neon
 ###< phpstan/phpstan ###
+
+###> symfony/asset-mapper ###
+/public/assets/
+/assets/vendor/
+###< symfony/asset-mapper ###
+
+###> données ###
+# Données réelles (fichiers Excel, CSV, JSON…) : jamais dans Git. Elles s'importent en base.
+/data/
+###< données ###

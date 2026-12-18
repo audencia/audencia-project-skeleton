@@ -1,0 +1,17 @@
+#!/bin/sh
+# Prépare un fichier deployment/*.yaml pour « az containerapp [job] update --yaml » :
+# - __TAG__ (image à déployer) et __SUFFIX__ (suffixe de révision, unique à chaque déploiement) ;
+# - les autres marqueurs « __NOM__ » par la variable d'environnement NOM (variables GitHub de l'environnement « prod »,
+#   voir .github/workflows/ci.yaml). S'arrête si une valeur manque : jamais de déploiement à moitié rempli.
+# Écrit le résultat sur la sortie standard.
+#
+# Usage : bin/render-deployment deployment/prod.yaml <tag> <suffixe>
+set -eu
+
+FICHIER="$1"
+TAG="$2"
+# Nom de révision = « <app>--<suffixe> », 64 caractères au plus côté Azure, minuscules, chiffres et tirets.
+SUFFIX=$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-\n' '-' | cut -c1-40 | sed 's/-*$//')
+export TAG SUFFIX
+
+perl -pe 's/__([A-Z][A-Z0-9_]*)__/defined $ENV{$1} && $ENV{$1} ne "" ? $ENV{$1} : die "Valeur manquante pour __$1__ (variable $1).\n"/ge' "$FICHIER"

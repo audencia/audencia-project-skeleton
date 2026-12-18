@@ -1,5 +1,8 @@
 # Using MySQL
 
+> **Audencia :** le skeleton est déjà sur MySQL 8.4 (`compose.override.yaml`, `.env`). Cette page de
+> symfony-docker ne sert plus que de référence.
+
 The Docker configuration of this repository is extensible thanks to Flex recipes.
 By default, the recipe installs PostgreSQL.
 

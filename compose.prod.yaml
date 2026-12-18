@@ -8,9 +8,4 @@ services:
       target: frankenphp_prod
     environment:
       APP_SECRET: ${APP_SECRET}
-    volumes:
-      # Default SQLite database (DATABASE_URL in .env)
-      - app_data:/app/var/data
-
-volumes:
-  app_data:
+      DATABASE_URL: ${DATABASE_URL}
