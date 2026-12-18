@@ -78,7 +78,7 @@ jobs:
       - name: PHP-CS-Fixer
         run: docker compose exec -T php vendor/bin/php-cs-fixer check --diff --show-progress=none
       - name: PHPStan
-        run: docker compose exec -T php vendor/bin/phpstan analyse --no-progress --error-format=github
+        run: docker compose exec -T php vendor/bin/phpstan analyse --memory-limit=1G --no-progress --error-format=github
       # Les pages rendues par les tests chargent le CSS compilé par Tailwind.
       - name: Tailwind CSS
         run: docker compose exec -T php bin/console tailwind:build

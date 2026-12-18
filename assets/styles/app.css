@@ -1,2 +1,3 @@
 /* Tailwind CSS v4 : les classes utilisées dans templates/ et assets/ sont générées à la compilation. */
+/* stylelint-disable-next-line import-notation -- Tailwind attend la forme chaîne */
 @import "tailwindcss";
